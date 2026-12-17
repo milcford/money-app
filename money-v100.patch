@@ -1,0 +1,74 @@
+--- a/app.js
++++ b/app.js
+@@ -78,3 +78,3 @@
+ let syncing=false,syncAgain=false,syncTimer=null,syncMsg='';
+-const APP_VER='v99';
++const APP_VER='v100';
+ // served from our own server -> same origin by default; on GitHub Pages user enters the URL
+@@ -455,3 +455,3 @@
+ function hrow(o){const[ic,col]=opIcon(o);const t=o.type==='transfer'?`${accName(o.accountId)} → ${accName(o.toAccountId)}`:o.category||'Без категории';
+-  const sub=o.type==='transfer'?'Перевод':o.type==='income'?`→ ${accName(o.accountId)}`:accName(o.accountId);
++  const sub=o.type==='transfer'?(o.onBehalf?'За другого':'Перевод'):o.type==='income'?`→ ${accName(o.accountId)}`:accName(o.accountId);
+   return `<div class="hrow ${o.reviewed===false?'new':''}" data-id="${o.id}" onclick="editOp('${o.id}')"><div class="mini" style="background:${col}">${esc(ic)}</div>
+@@ -473,4 +473,12 @@
+ function opSetDate(iso){if(!iso)return;E.date=iso+(E.date.length>10?E.date.slice(10):'');$('#op_dates').innerHTML=opDateStrip();const c=$('#op_dates .on');if(c)c.scrollIntoView({inline:'center',block:'nearest'});}
++function paymentAccounts(receiving){
++  return S.accounts.filter(a=>(a.kind==='cash')===receiving&&(!a.archived||a.id===E[receiving?'toAccountId':'accountId']));
++}
+ function opCard(kind,label){const b=Core.balances(S.accounts,S.ops);const cats=S.cats.filter(c=>c.income===(E.type==='income'));
+   if(kind==='acc'){const f=label==='to'?'toAccountId':'accountId';const a=S.accounts.find(x=>x.id===E[f])||{};
++    const receiving=label==='to';
++    if(E.onBehalf){
++      const choices=paymentAccounts(receiving);
++      return `<label class="opc"><small>${receiving?'Получили':'Оплатили с'}</small><b>${esc(a.name||'Выберите')}</b><small>${fmt(b[a.id]||0)}</small><select onchange="E.${f}=this.value;renderOp()">${choices.map(x=>`<option value="${esc(x.id)}" ${x.id===E[f]?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`;
++    }
+     return `<label class="opc"><small>${label==='to'?'На счёт':'Со счёта'}</small><b>${esc(a.icon||'💳')} ${esc(a.name||'')}</b><small>${fmt(b[a.id]||0)}</small><select onchange="E.${f}=this.value;renderOp()">${accOpts(E[f])}</select></label>`;}
+@@ -478,5 +486,6 @@
+   return `<label class="opc"><small>${E.type==='income'?'Источник':'Категория'}</small><b>${esc(c.icon||'•')} ${esc(E.category||'—')}</b><small>&nbsp;</small><select onchange="E.category=this.value;renderOp()">${cats.map(x=>`<option value="${esc(x.name)}" ${x.name===E.category?'selected':''}>${esc(x.icon||'')} ${esc(x.name)}</option>`).join('')}</select></label>`;}
+-function renderOp(){const cls=E.type==='expense'?'neg':E.type==='income'?'pos':'';
++function renderOp(){const mode=E.onBehalf?'onBehalf':E.type;const cls=E.type==='expense'?'neg':E.type==='income'?'pos':'';
+   openSheet(`<div class="oph"><button onclick="closeSheet()">✕</button><b>${E.id?'Операция':'Новая операция'}</b>${E.id?`<span><button onclick="moveOpUI(-1)" title="Выше">↑</button><button onclick="moveOpUI(1)" title="Ниже">↓</button></span>`:'<span></span>'}</div>
+-  <div class="seg">${[['expense','Расход'],['income','Доход'],['transfer','Перевод']].map(([k,n])=>`<button class="${E.type===k?'on':''}" onclick="opType('${k}')">${n}</button>`).join('')}</div>
++  <div class="seg" style="display:grid;grid-template-columns:1fr 1fr">${[['expense','Расход'],['income','Доход'],['transfer','Перевод'],['onBehalf','За другого']].map(([k,n])=>`<button class="${mode===k?'on':''}" onclick="opType('${k}')">${n}</button>`).join('')}</div>
++  ${E.onBehalf?'<div class="mut">Получили наличные и оплатили за другого на ту же сумму. Доходы и расходы не изменятся.</div>':''}
+   <div class="opcards">${E.type==='income'?opCard('cat')+'<span>→</span>'+opCard('acc'):E.type==='transfer'?opCard('acc')+'<span>→</span>'+opCard('acc','to'):opCard('acc')+'<span>→</span>'+opCard('cat')}</div>
+@@ -488,3 +497,14 @@
+   const c=$('#op_dates .on');if(c)c.scrollIntoView({inline:'center',block:'nearest'});if(!E.id)setTimeout(()=>{const i=$('#op_amt');if(i)i.focus();},250);}
+-function opType(k){if(k===E.type)return;const other=id=>(S.accounts.find(a=>a.id!==id)||{}).id;
++function opType(k){
++  if(k==='onBehalf'){
++    const cash=paymentAccounts(true),sources=paymentAccounts(false);
++    if(!cash.length||!sources.length)return toast('Нужны счёт наличных и отдельный счёт для оплаты');
++    E.accountId=(sources.find(a=>a.id===E.accountId)||sources.find(a=>a.kind==='card')||sources[0]).id;
++    E.toAccountId=(cash.find(a=>a.id===E.toAccountId)||cash[0]).id;
++    opSheet({...E,type:'transfer',onBehalf:true,category:''});
++    return;
++  }
++  E.onBehalf=false;
++  if(k===E.type)return renderOp();
++  const other=id=>(S.accounts.find(a=>a.id!==id)||{}).id;
+   if(k==='transfer'){if(E.type==='income'){E.toAccountId=E.accountId;E.accountId=other(E.accountId);}else if(!E.toAccountId||E.toAccountId===E.accountId)E.toAccountId=other(E.accountId);}
+@@ -503,3 +523,3 @@
+   const old=S.ops.find(o=>o.id===E.id)||{};
+-  const o={...old,id:E.id||uid(),type:E.type,amount:a,accountId:E.accountId,toAccountId:E.type==='transfer'?E.toAccountId:undefined,date:E.date,category:E.type==='transfer'?'':E.category,note:E.note,comment:(E.comment||'').trim()||undefined,bankIds:old.bankIds||[],reviewed:true};
++  const o={...old,id:E.id||uid(),type:E.type,onBehalf:E.onBehalf||undefined,amount:a,accountId:E.accountId,toAccountId:E.type==='transfer'?E.toAccountId:undefined,date:E.date,category:E.type==='transfer'?'':E.category,note:E.note,comment:(E.comment||'').trim()||undefined,bankIds:old.bankIds||[],reviewed:true};
+   if(o.type==='transfer'){const d=Core.findDupTransfer(S.ops,o);
+@@ -510,3 +530,3 @@
+   if(!old.id&&typeof DatePin!=='undefined')DatePin.set(String(o.date).slice(0,10),today());
+-  if(more&&!old.id){refresh();opSheet({type:o.type,accountId:o.accountId,toAccountId:o.toAccountId,date:String(o.date).slice(0,10)});toast('Сохранено — можно ввести ещё');return;}
++  if(more&&!old.id){refresh();opSheet({type:o.type,onBehalf:o.onBehalf,accountId:o.accountId,toAccountId:o.toAccountId,date:String(o.date).slice(0,10)});toast('Сохранено — можно ввести ещё');return;}
+   closeSheet();refresh();toast('Сохранено');}
+--- a/index.html
++++ b/index.html
+@@ -8,3 +8,3 @@
+ <div id="sheetbg" onclick="closeSheet()"></div><div id="sheet"></div><div id="toast"></div>
+-<script src="core.js?v=99"></script><script src="sync.js?v=99"></script><script src="app.js?v=99"></script><script src="redesign.js?v=99"></script><script src="payee.js?v=99"></script><script src="quick.js?v=99"></script><script src="family.js?v=99"></script>
++<script src="core.js?v=99"></script><script src="sync.js?v=99"></script><script src="app.js?v=100"></script><script src="redesign.js?v=99"></script><script src="payee.js?v=99"></script><script src="quick.js?v=99"></script><script src="family.js?v=99"></script>
+ <script src="utilities.js?v=99"></script><script src="datepin.js?v=99"></script><script src="shopicon.js?v=99"></script><script src="auth.js?v=99"></script></body></html>
+--- a/sw.js
++++ b/sw.js
+@@ -1,3 +1,3 @@
+ // Учёт денег — service worker: offline shell, stale-while-revalidate. Bump CACHE on every app change.
+-const CACHE='money-v118';
++const CACHE='money-v119';
+ const SHELL=['./','index.html','app.js','core.js','sync.js','style.css','redesign.css','redesign.js','payee.js','quick.js','family.js','utilities.js','datepin.js','shopicon.js','auth.js','icon.svg','manifest.json'];
