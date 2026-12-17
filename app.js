@@ -216,7 +216,7 @@ import(){V.innerHTML=`<div class="hdr"><h2>Импорт <span class="mut" style=
 function opIcon(o){if(o.type==='transfer'){const a=S.accounts.find(x=>x.id===o.toAccountId)||{};return [a.icon||'⇄',a.color||'#555'];}
   const c=S.cats.find(x=>x.name===o.category&&x.income===(o.type==='income'))||{};return [c.icon||'•',o.type==='income'?COLORS.inc:COLORS.exp];}
 function hrow(o){const[ic,col]=opIcon(o);const t=o.type==='transfer'?`${accName(o.accountId)} → ${accName(o.toAccountId)}`:o.category||'Без категории';
-  const sub=o.type==='transfer'?'Перевод':o.type==='income'?`→ ${accName(o.accountId)}`:accName(o.accountId);
+  const sub=o.type==='transfer'?(o.onBehalf?'За другого':'Перевод'):o.type==='income'?`→ ${accName(o.accountId)}`:accName(o.accountId);
   return `<div class="hrow ${o.reviewed===false?'new':''}" data-id="${o.id}" onclick="editOp('${o.id}')"><div class="mini" style="background:${col}">${esc(ic)}</div>
   <div class="t"><div>${esc(t)}</div><div class="mut">${esc(sub)}${o.note?' · '+esc(o.note):''} ${(o.bankIds||[]).some(b=>!String(b).startsWith('ck:'))?'<span class="tag">банк</span>':''}${o.review===1?' <span class="tag q">❓ разобрать</span>':''}</div>${o.comment?`<div class="mut com">💬 ${esc(o.comment)}</div>`:''}</div>
   <b class="${o.type==='expense'?'neg':o.type==='income'?'pos':''}">${o.type==='expense'?'−':o.type==='income'?'+':''}${fmt(o.amount)}</b></div>`;}
@@ -234,22 +234,42 @@ function opDateStrip(){const sel=E.date.slice(0,10),base=new Date(sel+'T12:00:00
     out.push(`<button class="${iso===sel?'on':''}" onclick="opSetDate('${iso}')"><small>${iso===td?'сегодня':d.toLocaleDateString('ru-RU',{weekday:'short'})}</small>${d.getDate()}<small>${d.toLocaleDateString('ru-RU',{month:'short'}).replace('.','')}</small></button>`);}
   return out.join('');}
 function opSetDate(iso){if(!iso)return;E.date=iso+(E.date.length>10?E.date.slice(10):'');$('#op_dates').innerHTML=opDateStrip();const c=$('#op_dates .on');if(c)c.scrollIntoView({inline:'center',block:'nearest'});}
+function paymentAccounts(receiving){
+  return S.accounts.filter(a=>(a.kind==='cash')===receiving&&(!a.archived||a.id===E[receiving?'toAccountId':'accountId']));
+}
 function opCard(kind,label){const b=Core.balances(S.accounts,S.ops);const cats=S.cats.filter(c=>c.income===(E.type==='income'));
   if(kind==='acc'){const f=label==='to'?'toAccountId':'accountId';const a=S.accounts.find(x=>x.id===E[f])||{};
+    const receiving=label==='to';
+    if(E.onBehalf){
+      const choices=paymentAccounts(receiving);
+      return `<label class="opc"><small>${receiving?'Получили':'Оплатили с'}</small><b>${esc(a.name||'Выберите')}</b><small>${fmt(b[a.id]||0)}</small><select onchange="E.${f}=this.value;renderOp()">${choices.map(x=>`<option value="${esc(x.id)}" ${x.id===E[f]?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`;
+    }
     return `<label class="opc"><small>${label==='to'?'На счёт':'Со счёта'}</small><b>${esc(a.icon||'💳')} ${esc(a.name||'')}</b><small>${fmt(b[a.id]||0)}</small><select onchange="E.${f}=this.value;renderOp()">${accOpts(E[f])}</select></label>`;}
   const c=cats.find(x=>x.name===E.category)||{};
   return `<label class="opc"><small>${E.type==='income'?'Источник':'Категория'}</small><b>${esc(c.icon||'•')} ${esc(E.category||'—')}</b><small>&nbsp;</small><select onchange="E.category=this.value;renderOp()">${cats.map(x=>`<option value="${esc(x.name)}" ${x.name===E.category?'selected':''}>${esc(x.icon||'')} ${esc(x.name)}</option>`).join('')}</select></label>`;}
-function renderOp(){const cls=E.type==='expense'?'neg':E.type==='income'?'pos':'';
+function renderOp(){const mode=E.onBehalf?'onBehalf':E.type;const cls=E.type==='expense'?'neg':E.type==='income'?'pos':'';
   openSheet(`<div class="oph"><button onclick="closeSheet()">✕</button><b>${E.id?'Операция':'Новая операция'}</b>${E.id?`<span><button onclick="moveOpUI(-1)" title="Выше">↑</button><button onclick="moveOpUI(1)" title="Ниже">↓</button></span>`:'<span></span>'}</div>
-  <div class="seg">${[['expense','Расход'],['income','Доход'],['transfer','Перевод']].map(([k,n])=>`<button class="${E.type===k?'on':''}" onclick="opType('${k}')">${n}</button>`).join('')}</div>
+  <div class="seg" style="display:grid;grid-template-columns:1fr 1fr">${[['expense','Расход'],['income','Доход'],['transfer','Перевод'],['onBehalf','За другого']].map(([k,n])=>`<button class="${mode===k?'on':''}" onclick="opType('${k}')">${n}</button>`).join('')}</div>
+  ${E.onBehalf?'<div class="mut">Получили наличные и оплатили за другого на ту же сумму. Доходы и расходы не изменятся.</div>':''}
   <div class="opcards">${E.type==='income'?opCard('cat')+'<span>→</span>'+opCard('acc'):E.type==='transfer'?opCard('acc')+'<span>→</span>'+opCard('acc','to'):opCard('acc')+'<span>→</span>'+opCard('cat')}</div>
   <div class="opamt ${cls}"><input id="op_amt" inputmode="decimal" placeholder="0" value="${esc(E.amount)}" oninput="opAmt(this.value)"><span>₽</span></div>
   <div class="opdates"><div id="op_dates">${opDateStrip()}</div><label class="opcal">📅<input type="date" value="${E.date.slice(0,10)}" onchange="opSetDate(this.value)"></label></div>
-  <input class="opnote" placeholder="Описание / получатель" value="${esc(E.note||'')}" oninput="E.note=this.value">
+  <input class="opnote" placeholder="${E.onBehalf?'Кому или за что оплатили':'Описание / получатель'}" value="${esc(E.note||'')}" oninput="E.note=this.value">
   <textarea class="opcom" rows="2" placeholder="Напишите комментарий" oninput="E.comment=this.value">${esc(E.comment||'')}</textarea>
   <div class="opbtns">${E.id?`<button class="b r" onclick="delOp('${E.id}')">Удалить</button>`:''}<button class="b" onclick="saveOp()">${E.id?'Сохранить':'Готово'}</button></div>`);
   const c=$('#op_dates .on');if(c)c.scrollIntoView({inline:'center',block:'nearest'});if(!E.id)setTimeout(()=>{const i=$('#op_amt');if(i)i.focus();},250);}
-function opType(k){if(k===E.type)return;const other=id=>(S.accounts.find(a=>a.id!==id)||{}).id;
+function opType(k){
+  if(k==='onBehalf'){
+    const cash=paymentAccounts(true),sources=paymentAccounts(false);
+    if(!cash.length||!sources.length)return toast('Нужны счёт наличных и отдельный счёт для оплаты');
+    E.accountId=(sources.find(a=>a.id===E.accountId)||sources.find(a=>a.kind==='card')||sources[0]).id;
+    E.toAccountId=(cash.find(a=>a.id===E.toAccountId)||cash[0]).id;
+    opSheet({...E,type:'transfer',onBehalf:true,category:''});
+    return;
+  }
+  E.onBehalf=false;
+  if(k===E.type)return renderOp();
+  const other=id=>(S.accounts.find(a=>a.id!==id)||{}).id;
   if(k==='transfer'){if(E.type==='income'){E.toAccountId=E.accountId;E.accountId=other(E.accountId);}else if(!E.toAccountId||E.toAccountId===E.accountId)E.toAccountId=other(E.accountId);}
   else if(E.type==='transfer'&&k==='income')E.accountId=E.toAccountId||E.accountId;
   E.type=k;E.category='';opSheet(E);}
@@ -264,7 +284,7 @@ async function saveOp(){const inp=$('#op_amt');if(inp)E.amount=inp.value;const a
   if(E.type==='transfer'&&(!E.toAccountId||!E.accountId))return toast('Выберите оба счёта');
   if(E.type==='transfer'&&E.accountId===E.toAccountId)return toast('Счета должны различаться');
   const old=S.ops.find(o=>o.id===E.id)||{};
-  const o={...old,id:E.id||uid(),type:E.type,amount:a,accountId:E.accountId,toAccountId:E.type==='transfer'?E.toAccountId:undefined,date:E.date,category:E.type==='transfer'?'':E.category,note:E.note,comment:(E.comment||'').trim()||undefined,bankIds:old.bankIds||[],reviewed:true};
+  const o={...old,id:E.id||uid(),type:E.type,onBehalf:E.onBehalf||undefined,amount:a,accountId:E.accountId,toAccountId:E.type==='transfer'?E.toAccountId:undefined,date:E.date,category:E.type==='transfer'?'':E.category,note:E.note,comment:(E.comment||'').trim()||undefined,bankIds:old.bankIds||[],reviewed:true};
   if(o.type==='transfer'){const d=Core.findDupTransfer(S.ops,o);
     if(d&&confirm(`Такой перевод уже есть (${String(d.date).slice(0,10)}, ${d.note||accName(d.accountId)+' → '+accName(d.toAccountId)}). Удалить эту как дубль?\n\nОК — удалить эту, Отмена — оставить обе.`)){
       if(old.id){const ids=(old.bankIds||[]).filter(b=>!(d.bankIds||[]).includes(b));if(ids.length){d.bankIds=[...(d.bankIds||[]),...ids];await put('ops',d);}await del('ops',old.id);}
@@ -546,7 +566,7 @@ function ssToReview(){const rows=ssRows.filter(r=>r.amount&&r.date).map(r=>({...
 // ---- CoinKeeper import ----
 let CK=null;
 const ckSkipped=()=>JSON.parse(localStorage.ckSkipped||'[]');
-const APP_VER='v52';
+const APP_VER='v53';
 let CKB=[];try{CKB=JSON.parse(localStorage.ckBanks||'[]');}catch(e){CKB=[];}
 function ckbStatus(){const el=$('#ckb');if(!el)return;el.innerHTML=CKB.length?'✅ Выписки загружены: '+CKB.map(b=>esc((b.accountId?accName(b.accountId):b.name)+' ('+b.ops.length+' операций)')).join(', ')+' <button class="b s" onclick="CKB=[];localStorage.removeItem(\'ckBanks\');ckbStatus();if(CK){CK=Core.planCoinKeeper(CK.items.map(i=>i.row),{accounts:S.accounts,cats:S.cats,ops:S.ops,skipped:ckSkipped()});CK.items.forEach(i=>{i.accept=i.action===\'add\'||i.action===\'link\'});renderCK();}">Сбросить</button>':'<span class="neg">⚠️ Выписки не загружены — подсказок банка не будет. Сначала нажмите кнопку выше.</span>';}
 async function ckBanks(files){CKB=[];for(const f of files){const r=Core.parseTBank(Core.decode(await f.arrayBuffer()));if(r.ops.length)CKB.push({name:f.name,ops:r.ops});}
